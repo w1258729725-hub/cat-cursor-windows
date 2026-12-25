@@ -1,0 +1,35 @@
+﻿CatCursorWin self-test: 33 passed, 0 failed
+--------------------------------------------------------
+PASS  shake detector: gentle zigzag triggers Soft  — Soft
+PASS  shake detector: fast zigzag triggers Hard  — Hard
+PASS  shake detector: works on vertical strokes  — Soft
+PASS  shake detector: straight drag is ignored  — None
+PASS  shake detector: slow sway is ignored  — None
+PASS  controller: walks toward standoff behind pointer  — x=539.4 y=400.0
+PASS  controller: pointer pull enters Walk/Run  — walk=True run=True vmax=791
+PASS  controller: idle progresses Idle -> Sit -> LieDown -> Sleep  — sit=True lie=True sleep=True
+PASS  controller: moving the pointer wakes the cat  — Wake
+PASS  controller: wake animation returns to following  — Walk
+PASS  paw: left button selects left paw  — PawLeft
+PASS  paw: held frame at early strike  — p=0.00
+PASS  drag: moving while holding left enters Stretch  — Stretch
+PASS  drag: releasing left button returns to Idle  — Idle
+PASS  paw: left click queued a pat cue
+PASS  paw: right button selects right paw  — PawRight
+PASS  paw: tap animation finishes  — Idle
+PASS  paw: middle button selects both paws  — PawBoth
+PASS  wheel: scroll starts Roll  — Roll
+PASS  wheel: roll ends in Idle  — Idle
+PASS  reaction: gentle shake path starts Purr  — Purr
+PASS  reaction: hard shake path starts SpinFall  — SpinFall
+PASS  reaction: SpinFall recovers  — Sit
+PASS  preview: sleep demo reaches Sleep  — Sleep
+PASS  preview: stretch demo starts  — Stretch
+PASS  preview: stretch demo ends  — Sit
+PASS  preview: meow demo starts  — Meow
+PASS  sound cues: pat/roll/purr/fall/meow all generated  — Pat,Pat,Roll,Purr,Fall,Meow
+PASS  yarn: reset places ball near the cat  — 400.0,408.0
+PASS  yarn: push rolls and stays inside bounds  — 589.9,408.0
+PASS  yarn: grab / drag / toss  — 538.4,555.9
+PASS  renderer: all states and both coats draw without exceptions  — paintedSamples=135
+PASS  audio: all synthesized cues play without crashing

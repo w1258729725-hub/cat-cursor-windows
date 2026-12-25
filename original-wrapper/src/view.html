@@ -1,0 +1,572 @@
+<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; font-src blob: data:; base-uri 'none'; form-action 'none'">
+<!-- ENGINE -->
+<script>
+"use strict";
+(()=>{
+const port=chrome.webview;
+const canvas=document.createElement("canvas"), g=canvas.getContext("2d",{willReadFrequently:true});
+const yarn=document.createElement("canvas"), pen=yarn.getContext("2d",{willReadFrequently:true});
+const {ball,audio,depth,lift}=window.petAssets;
+const report=message=>port.postMessage("info|"+message);
+let ctl, old=0, px,py, lastCoat,holding=false,previous,resetId=-1,previousBall="";
+let dragMode="0",behindCat=false;
+let context,master,analyser,level=0,enabled=0,sleepStart=0,lastMeow=-1000;
+const samples={},playing=new Set(),counts=new Set();
+const groups={meow1:1,meow2:1,meow3:1,meow4:1,mew1:1,mew2:1,purr:2,pat:4,pats:4,rub:8,drop:8,roll:16,fall:16,sleep:32};
+async function prepareAudio(){
+ try{
+  context=new AudioContext();
+  master=context.createGain();master.gain.value=0;
+  analyser=context.createAnalyser();
+  master.connect(analyser);analyser.connect(context.destination);
+  await Promise.all(Object.keys(groups).map(async name=>{
+   const bytes=Uint8Array.from(atob(audio[name]),c=>c.charCodeAt(0));
+   samples[name]=await context.decodeAudioData(bytes.buffer);
+  }));
+  await context.resume();
+  report("Original samples decoded "+Object.keys(samples).length+" / "+context.state);
+ }catch(e){report("Sound unavailable "+e.message)}
+}
+function end(item,fade=.045){
+ if(!playing.delete(item))return;
+ const t=context.currentTime, param=item.gain.gain;
+ param.cancelScheduledValues(t);param.setTargetAtTime(0,t,fade/4);
+ item.source.stop(t+fade);
+}
+function configure(vol,mask){
+ level=vol;enabled=mask;
+ if(!master)return;
+ master.gain.setTargetAtTime(vol/100,context.currentTime,.012);
+ for(const item of playing)if(!vol||!(groups[item.name]&mask))end(item);
+}
+function play(name,repeat=false){
+ if(!samples[name]||!(enabled&groups[name])||!level)return;
+ const source=context.createBufferSource(), gain=context.createGain(), item={name,source,gain};
+ source.buffer=samples[name];
+ if(groups[name]&35)source.playbackRate.value=lastCoat==="orange"?.88:1.06;
+ if(repeat){
+  const [offset,length]=audio.loops[name];
+  source.loop=true;source.loopStart=offset;source.loopEnd=offset+length;
+  gain.gain.value=0;gain.gain.setTargetAtTime(1,context.currentTime,name==="sleep"?.36:.05);
+ }
+ source.connect(gain);gain.connect(master);playing.add(item);
+ source.onended=()=>playing.delete(item);
+ source.start(0,repeat?source.loopStart:0);
+ if(!counts.has(name)){report("Sound "+name);counts.add(name)}
+}
+function loop(name,on){
+ const item=Array.from(playing).find(v=>v.name===name);
+ if(!on&&item)end(item,name==="sleep"?.8:.16);
+ if(on&&!item)play(name,true);
+}
+function connectController(x,y,scale){
+ ctl=CatController.create({x,y,scale});
+ ctl.on("hit",hit=>{
+  play(hit.side==="both"?"pats":"pat");
+  if(!showBall||holding)return;
+  const dx=ball.b.x-hit.x,dz=ball.b.z-hit.y/depth;
+  if(Math.hypot(dx,dz)>ball.b.r+26*currentScale)return;
+  const a=(previous?previous.pose.root.yaw:0)+({left:-.22,right:.22}[hit.side]||0);
+  ball.push(950*Math.sin(a),950*Math.cos(a),210);
+ });
+ ctl.on("meow",e=>{
+  const now=performance.now();
+  if(now-lastMeow<500)return;
+  lastMeow=now;
+  const clips=audio.voices.cat[e.loud>.5?"loud":"soft"];
+  play(clips[Math.floor(Math.random()*clips.length)]);
+ });
+ ctl.on("state",e=>{
+  if(e.state==="stretch")play("rub");
+  if(e.prev==="stretch"&&e.state!=="spinFall")play("drop");
+  if(e.state==="spinFall")play("fall");
+  if(e.state==="sleep")sleepStart=performance.now();
+ });
+}
+let currentScale=1,showBall=false,carryTime=0;
+function advanceBall(p,dt,zoom,mouseX,mouseY,hover){
+ const b=ball.b;
+ if(holding){
+  carryTime+=dt;
+  const a=p.pose.root.yaw,grip=p.grip,w=grip?grip.g:0;
+  const tx=grip?grip.x+Math.sin(a)*b.r*.85:mouseX;
+  const ty=grip?grip.y+Math.cos(a)*b.r*.85*depth:mouseY;
+  const fraction=Math.min(1,Math.max(carryTime/.3,1-Math.exp(-dt/.035)));
+  ball.carry(b.x+(mouseX+(tx-mouseX)*w-b.x)*fraction,
+   b.z+((mouseY+b.r*lift+(ty-mouseY-b.r*lift)*w)/depth-b.z)*fraction,dt);
+ }else if(previous&&dragMode==="0"&&!hover&&dt>0&&b.y<1.5*b.r){
+  // Push the ball away from the cat's chest in the ground plane.
+  const a=p.pose.root.yaw;
+  const dx=b.x-p.x-Math.sin(a)*6*zoom,dz=b.z-p.y/depth-Math.cos(a)*6*zoom;
+  const distance=Math.hypot(dx,dz)||1,overlap=b.r+13*zoom-distance;
+  if(overlap>0){
+   const nx=dx/distance,nz=dz/distance;
+   const speed=nx*((p.x-previous.x)/dt-b.vx)+nz*((p.y-previous.y)/depth/dt-b.vz);
+   b.x+=nx*overlap;b.z+=nz*overlap;
+   if(speed>0)ball.push(nx*speed*1.12,nz*speed*1.12,speed>500?90:0);
+  }
+ }
+ // Keep the yarn behind the paws until the cat has finished letting go.
+ const near=Math.hypot(b.x-p.x,b.z-p.y/depth)<30*zoom+b.r;
+ behindCat=(holding&&!!p.grip)||(behindCat&&(!!p.grip||near));
+ ball.step(dt,holding);
+ const c=ball.center(),x=Math.round(c.x),y=Math.round(c.y);
+ const key=[x,y,b.r,b.y.toFixed(2),b.m[0].toFixed(4)].join(",");
+ if(key===previousBall)return "";
+ previousBall=key;
+ const half=Math.ceil(b.r*5+12);
+ if(yarn.width!==half*2)yarn.width=yarn.height=half*2;
+ pen.setTransform(1,0,0,1,0,0);pen.clearRect(0,0,yarn.width,yarn.height);
+ pen.translate(half-x,half-y);ball.draw(pen);
+ return [x,y,Math.round(b.r+3),yarn.toDataURL().split(",")[1]].join("|");
+}
+// ---- seated typing companion: original sit pose + alternating front-paw taps ----
+// No whole-body bounce, tilt or squash is applied here. Other actions always draw
+// the untouched controller pose; typing visuals only replace calm poses.
+let typingModeNow=0,typingCalm=false,typingPulseTimes=[],typingLastKey=-1e9,typingLastBubble=-1e9;
+let typingTapQueue=[],typingTapSide=-1,typingTapBoth=false,typingTapPhase=1,typingTapDuration=.24;
+let typingParticles=[],typingBubble=null;
+let typingKeyboardAlpha=0,typingGazeLX=0,typingGazeLY=-.35,typingGazeGoalLX=0,typingGazeGoalLY=-.35;
+let typingFxVerified=false,typingSpecialVerified=false,typingKeyboardVerified=false;
+const typingGlyphs=["a","s","d","f","j","k","l",";"];
+// 65% ANSI compact layout (15u x 5 rows, 62 keys), key data mirrors KuroCat's 65% layout:
+// real staggered rows and modifier widths, cream PBT caps, gray mods, orange W/A/S/D/Enter accents.
+const typingKeyboard={centerX:128,topY:134.2,bottomY:194.5,topHalf:75.7,bottomHalf:86.7,keys:[],legFLKey:null,legFRKey:null,pawFL:null,pawFR:null};
+(function(){
+ const K=typingKeyboard;
+ const halfAt=y=>K.topHalf+(K.bottomHalf-K.topHalf)*(y-K.topY)/(K.bottomY-K.topY);
+ K.halfAt=halfAt;
+ const rows=[
+  [["Esc",0,1,"mod"],["1",1,1],["2",2,1],["3",3,1],["4",4,1],["5",5,1],["6",6,1],["7",7,1],["8",8,1],["9",9,1],["0",10,1],["-",11,1],["=",12,1],["⌫",13,2,"mod"]],
+  [["↹",0,1.5,"mod"],["Q",1.5,1],["W",2.5,1,"orange"],["E",3.5,1],["R",4.5,1],["T",5.5,1],["Y",6.5,1],["U",7.5,1],["I",8.5,1],["O",9.5,1],["P",10.5,1],["[",11.5,1],["]",12.5,1],["\\",13.5,1.5,"mod"]],
+  [["⇪",0,1.75,"mod"],["A",1.75,1,"orange"],["S",2.75,1,"orange"],["D",3.75,1,"orange"],["F",4.75,1],["G",5.75,1],["H",6.75,1],["J",7.75,1],["K",8.75,1],["L",9.75,1],[";",10.75,1],["'",11.75,1],["↵",12.75,2.25,"orange"]],
+  [["⇧",0,2.25,"mod"],["Z",2.25,1],["X",3.25,1],["C",4.25,1],["V",5.25,1],["B",6.25,1],["N",7.25,1],["M",8.25,1],[",",9.25,1],["." ,10.25,1],["/",11.25,1],["⇧",12.25,2.75,"mod"]],
+  [["Ctrl",0,1.25,"mod"],["Win",1.25,1.25,"mod"],["Alt",2.5,1.25,"mod"],["",3.75,6.25,"space"],["Alt",10,1,"mod"],["←",11,1,"mod"],["↓",12,1,"mod"],["↑",13,1,"mod"],["→",14,1,"mod"]]
+ ];
+ K.rowMeta=[{y:141.85,h:7.22},{y:150.6,h:7.92},{y:159.63,h:8.62},{y:169.05,h:9.33},{y:178.73,h:10.03}];
+ // Cat-facing orientation: rotate the real 65% board 180° (space row nearest the cat,
+ // legends readable from the cat's side, exactly like KuroCat's "cat" orientation).
+ for(let r=0;r<rows.length;r++){
+  const screenRow=4-r,meta=K.rowMeta[screenRow],unit=(2*(halfAt(meta.y)-3.2))/15;
+  for(const s of rows[r]){
+   const kind=s[3]||"base",label=s[0],uStart=s[1],uWidth=s[2];
+   const screenU=15-(uStart+uWidth*.5);
+   K.keys.push({
+    x:K.centerX+(screenU-7.5)*unit,y:meta.y,
+    w:Math.max(2.4,uWidth*unit-1.0),h:meta.h-.85,
+    label:label,kind:kind,row:screenRow,originalRow:r,uStart:uStart,uWidth:uWidth
+   });
+  }
+ }
+ // Choose landing keys from the real rig's projected front paws in their typing rest pose
+ // (forelegs extended forward onto the keyboard's QWERTY row).
+ function pawWorld(pt){const q=CatRig.project(pt);return{x:128+q.x*1.16,y:148+q.y*1.16};}
+ try{
+  const rp=CatClips.clips.sit.pose(0);
+  rp.legFL.x=12;rp.legFL.y=-5.5;rp.legFL.z=36;rp.legFL.curl=.22;
+  rp.legFR.x=-16;rp.legFR.y=-5.5;rp.legFR.z=36;rp.legFR.curl=.22;
+  const solved=CatRig.solve(rp);
+  if(solved&&solved.legFL&&solved.legFR){
+   K.pawFL=pawWorld(solved.legFL.paw);K.pawFR=pawWorld(solved.legFR.paw);
+   const pick=p=>{
+    let best=null,bd=1e9;
+    for(const key of K.keys){
+     if(key.row===4||key.kind==="mod")continue;
+     const dx=key.x-p.x,dy=(key.y-p.y)*1.45,d=dx*dx+dy*dy;
+     if(d<bd){bd=d;best=key;}
+    }
+    return best;
+   };
+   K.legFLKey=pick(K.pawFL);K.legFRKey=pick(K.pawFR);
+  }
+ }catch(e){}
+ if(!K.legFLKey||!K.legFRKey){
+  const row=K.keys.filter(k=>k.row===1&&k.kind!=="mod");
+  K.legFLKey=row.reduce((a,b)=>Math.abs(b.x-(K.centerX+15))<Math.abs(a.x-(K.centerX+15))?b:a);
+  K.legFRKey=row.reduce((a,b)=>Math.abs(b.x-(K.centerX-15))<Math.abs(a.x-(K.centerX-15))?b:a);
+  if(!K.pawFL)K.pawFL={x:K.legFLKey.x,y:K.legFLKey.y};
+  if(!K.pawFR)K.pawFR={x:K.legFRKey.x,y:K.legFRKey.y};
+ }
+ const kn=k=>k?(k.label||"Space")+"@r"+k.row+":"+ (Math.round(k.x*10)/10)+","+k.y:"none";
+ report("Typing keys legFL="+kn(K.legFLKey)+" legFR="+kn(K.legFRKey)+" pawFL="+Math.round(K.pawFL.x)+","+Math.round(K.pawFL.y)+" pawFR="+Math.round(K.pawFR.x)+","+Math.round(K.pawFR.y));
+})();
+function resetTypingFx(){
+ typingTapQueue=[];typingTapPhase=1;typingTapBoth=false;typingPulseTimes=[];typingParticles=[];typingBubble=null;typingKeyboardAlpha=0;typingGazeLX=0;typingGazeLY=-.35;typingGazeGoalLX=0;typingGazeGoalLY=-.35;typingModeNow=0;typingCalm=false;
+}
+function spawnKeycap(boost,label,sizeMul){
+ const glyph=label||(Math.random()<.10?"♪":(Math.random()<.06?"✦":typingGlyphs[(Math.random()*typingGlyphs.length)|0]));
+ const side=Math.random()<.5?-1:1;
+ typingParticles.push({
+  x:128+side*(40+Math.random()*24),
+  y:132-Math.random()*10,
+  vx:side*(20+Math.random()*26),
+  vy:-22-Math.random()*24,
+  rot:(Math.random()*2-1)*.32,
+  vr:(Math.random()*2-1)*2.1,
+  age:0,
+  life:.5+Math.random()*.24,
+  size:(11.5+Math.random()*3.4)*(.93+.1*boost)*(sizeMul||1),
+  ch:glyph
+ });
+ if(typingParticles.length>18)typingParticles.splice(0,typingParticles.length-18);
+}
+function roundedPath(ctx,x,y,w,h,r){
+ r=Math.min(r,w/2,h/2);
+ ctx.beginPath();
+ ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+ ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+ ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+ ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();
+}
+function isTypingCalmState(state){
+ return state==="idle"||state==="sit"||state==="sleep"||state==="lieDown"||state==="wake";
+}
+// Real front-leg IK for typing: the rig's own paws lift off their keys and land back on them.
+function applyTypingPaw(pose,leg,side,lift,both){
+ const P=pose[leg];if(!P)return;
+ const sx=side<0?1:-1;
+ // Rest: real forelegs reach forward onto the two QWERTY-row landing keys.
+ const rx=side<0?12:-16,ry=-5.5,rz=36,rc=.22;
+ // Tap: lift the same real paws up/back toward the chest, then land them again.
+ const ux=sx*(both?19:26),uy=both?16:22,uz=both?30:26,uc=.12;
+ P.x=rx+(ux-rx)*lift;
+ P.y=ry+(uy-ry)*lift;
+ P.z=rz+(uz-rz)*lift;
+ P.curl=rc+(uc-rc)*lift;
+}
+function makeTypingSeatedPose(now){
+ const phase=((now/1000)%4)/4;
+ const V=CatClips.clips.sit.pose(phase);
+ const lift=typingTapPhase<1?typingLift(Math.max(0,Math.min(1,typingTapPhase))):0;
+ let liftFL=0,liftFR=0;
+ if(typingTapPhase<1){
+  if(typingTapBoth){liftFL=lift;liftFR=lift;}
+  else if(typingTapSide<0)liftFL=lift;
+  else liftFR=lift;
+ }
+ const both=typingTapBoth&&typingTapPhase<1;
+ applyTypingPaw(V,"legFL",-1,liftFL,both);
+ applyTypingPaw(V,"legFR",1,liftFR,both);
+ // Eyes stay open and track the key under the tapping paw (canvas target → eye offsets).
+ V.eyes.lookX=typingGazeLX;
+ V.eyes.lookY=typingGazeLY;
+ V.eyes.open=Math.max(.985,V.eyes.open||0);
+ V.eyes.happy=0;V.eyes.dizzy=0;
+ // The whole head turns and nods toward the same landing key, not just the pupils.
+ const lookSide=typingGazeLX,lookDown=Math.max(0,-typingGazeLY);
+ V.head.yaw+=(lookSide*.24);
+ V.head.pitch-=(lookDown*.14);
+ V.head.roll-=(lookSide*.035);
+ return V;
+}
+function setTypingGazeKey(x,y){
+ const px=x+39,py=y+60.75;
+ // Keys sit just below the muzzle: use a tighter horizontal range so the pupils
+ // visibly flick left/right between the two landing keys, then hold down at the board.
+ typingGazeGoalLX=Math.max(-.95,Math.min(.95,(px-166)/18));
+ typingGazeGoalLY=-Math.max(.35,Math.min(1,(py-135)/55));
+}
+function updateTypingFx(pulse,flags,mode,dt,now,state){
+ if(mode<=0){if(typingModeNow!==0)resetTypingFx();return false}
+ typingModeNow=mode;
+ const calm=isTypingCalmState(state);
+ typingCalm=calm;
+ if(!calm){
+  // Never lay typing visuals over rolls, paws, stretch, loading, meow or walking.
+  typingTapQueue=[];typingTapPhase=1;typingTapBoth=false;typingPulseTimes=[];typingParticles=[];typingBubble=null;typingKeyboardAlpha=0;
+  typingGazeLX=0;typingGazeLY=-.35;typingGazeGoalLX=0;typingGazeGoalLY=-.35;
+  return false;
+ }
+ const boost=mode>=2?1:.72;
+ if(pulse>0){
+  typingLastKey=now;
+  const count=Math.min(2,pulse);
+  for(let i=0;i<count;i++)typingPulseTimes.push(now);
+  while(typingPulseTimes.length&&typingPulseTimes[0]<now-1000)typingPulseTimes.shift();
+  const taps=mode>=2?Math.min(2,pulse)+(pulse>=2?1:0):Math.min(2,pulse);
+  for(let i=0;i<taps;i++){
+   typingTapSide=-typingTapSide;
+   if(typingTapQueue.length<3)typingTapQueue.push(typingTapSide);
+  }
+  spawnKeycap(boost);
+ }
+ if(flags&1){
+  typingLastKey=now;
+  typingTapQueue.length=0;typingTapPhase=1;typingTapBoth=false;typingTapQueue.push(0);
+  spawnKeycap(boost,"↵",1.25);
+ }
+ if(flags&2){
+  typingLastKey=now;
+  typingBubble={text:"？",until:now+1500,since:now,special:true};
+ }
+ if(flags&4){
+  typingLastKey=now;
+  typingTapQueue.length=0;typingTapPhase=1;typingTapBoth=false;typingTapQueue.push(0);
+  typingBubble={text:"哇！",until:now+1000,since:now,special:false};
+  for(let i=0;i<3;i++)spawnKeycap(boost,"✦",1.1);
+ }
+ if(!typingSpecialVerified&&(flags&7)){typingSpecialVerified=true;report("Typing special verified")}
+ if(!typingBubble&&typingPulseTimes.length>=3&&now-typingLastBubble>1900){
+  const texts=["哒哒哒","哒哒哒！","敲敲敲~"];
+  typingBubble={text:texts[(Math.random()*texts.length)|0],until:now+1400,since:now,special:false};
+  typingLastBubble=now;
+ }
+ if(typingBubble&&now>typingBubble.until)typingBubble=null;
+ for(const p of typingParticles){
+  p.age+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy-=14*dt;p.rot+=p.vr*dt;
+ }
+ typingParticles=typingParticles.filter(p=>p.age<p.life);
+ if(typingTapPhase>=1&&typingTapQueue.length>0){
+  const next=typingTapQueue.shift();
+  if(next===0){
+   typingTapBoth=true;typingTapSide=-typingTapSide;
+   setTypingGazeKey(typingKeyboard.centerX,typingKeyboard.legFLKey.y);
+  }else{
+   typingTapBoth=false;typingTapSide=next;
+   const key=typingTapSide<0?typingKeyboard.legFLKey:typingKeyboard.legFRKey;
+   setTypingGazeKey(key.x,key.y);
+  }
+  typingTapPhase=0;typingTapDuration=typingTapBoth?.26:.24;
+ }
+ if(typingTapPhase<1){
+  typingTapPhase+=dt/typingTapDuration;
+  if(typingTapPhase>=1)typingTapPhase=1;
+ }
+ const recent=now-typingLastKey<1450;
+ const seated=recent||typingTapQueue.length>0||typingTapPhase<1;
+ if(!seated){typingTapQueue=[];typingTapPhase=1;typingTapBoth=false;}
+ const gazeK=1-Math.exp(-dt/.055);
+ typingGazeLX+=(typingGazeGoalLX-typingGazeLX)*gazeK;
+ typingGazeLY+=(typingGazeGoalLY-typingGazeLY)*gazeK;
+ typingKeyboardAlpha+=((seated?1:0)-typingKeyboardAlpha)*(1-Math.exp(-dt/(seated?.08:.13)));
+ if(typingKeyboardAlpha<.008)typingKeyboardAlpha=0;
+ if(!typingFxVerified&&typingParticles.length>0&&(typingBubble||typingTapPhase<1)){
+  typingFxVerified=true;report("Typing FX verified");
+ }
+ if(!typingKeyboardVerified&&seated&&typingTapPhase>.35&&typingTapPhase<1&&typingKeyboardAlpha>.25&&(Math.abs(typingGazeLX)+Math.abs(typingGazeLY)>.25)){
+  typingKeyboardVerified=true;report("Typing keyboard verified");
+ }
+ return seated;
+}
+function roundedPolyPath(ctx,pts,r){
+ const n=pts.length;
+ ctx.beginPath();
+ for(let i=0;i<n;i++){
+  const p0=pts[(i+n-1)%n],p1=pts[i],p2=pts[(i+1)%n];
+  const v1x=p0.x-p1.x,v1y=p0.y-p1.y,v2x=p2.x-p1.x,v2y=p2.y-p1.y;
+  const l1=Math.hypot(v1x,v1y)||1,l2=Math.hypot(v2x,v2y)||1;
+  const d1=Math.min(r,l1*.42),d2=Math.min(r,l2*.42);
+  const ax=p1.x+v1x/l1*d1,ay=p1.y+v1y/l1*d1,bx=p1.x+v2x/l2*d2,by=p1.y+v2y/l2*d2;
+  if(i===0)ctx.moveTo(ax,ay);else ctx.lineTo(ax,ay);
+  ctx.quadraticCurveTo(p1.x,p1.y,bx,by);
+ }
+ ctx.closePath();
+}
+function typingDeckPts(K,topY,bottomY,topHalf,bottomHalf){
+ return [{x:K.centerX-topHalf,y:topY},{x:K.centerX+topHalf,y:topY},{x:K.centerX+bottomHalf,y:bottomY},{x:K.centerX-bottomHalf,y:bottomY}];
+}
+function drawTypingKeyboard(now){
+ if(typingModeNow<=0||typingKeyboardAlpha<=.008)return;
+ const K=typingKeyboard;
+ let pressedFL=false,pressedFR=false;
+ if(typingTapPhase<1){
+  if(typingTapBoth){pressedFL=pressedFR=true;}
+  else if(typingTapSide<0)pressedFL=true;
+  else pressedFR=true;
+ }
+ // The key starts sinking only during the final contact/hold segment, when the paw is down.
+ const pressRaw=typingTapPhase<1?Math.max(0,Math.min(1,(typingTapPhase-.76)/.07)):0;
+ const pressAmt=pressRaw*pressRaw*(3-2*pressRaw);
+ g.save();g.globalAlpha=typingKeyboardAlpha;g.lineJoin="round";g.lineCap="round";
+ // ground shadow + 3-layer chassis: dark base, slate bezel, recessed plate (KuroCat mechanical style)
+ g.save();g.translate(0,4.3);roundedPolyPath(g,typingDeckPts(K,K.topY,K.bottomY,K.topHalf,K.bottomHalf),7.5);g.fillStyle="rgba(20,22,30,.18)";g.fill();g.restore();
+ roundedPolyPath(g,typingDeckPts(K,K.topY,K.bottomY,K.topHalf,K.bottomHalf),7.2);
+ g.fillStyle="#202229";g.fill();g.strokeStyle="#111319";g.lineWidth=1.55;g.stroke();
+ roundedPolyPath(g,typingDeckPts(K,K.topY+1.3,K.bottomY-2.2,K.topHalf-1.5,K.bottomHalf-1.9),5.8);
+ g.fillStyle="#2c2f38";g.fill();g.strokeStyle="#13151b";g.lineWidth=.9;g.stroke();
+ // top bevel light + front lip shade
+ g.strokeStyle="rgba(255,255,255,.13)";g.lineWidth=1;g.beginPath();g.moveTo(K.centerX-K.topHalf+9,K.topY+3.1);g.lineTo(K.centerX+K.topHalf-9,K.topY+3.1);g.stroke();
+ roundedPolyPath(g,typingDeckPts(K,K.topY+3.2,K.bottomY-5.0,K.topHalf-4.0,K.bottomHalf-4.6),4.7);
+ g.fillStyle="#181a20";g.fill();g.strokeStyle="#0d0f14";g.lineWidth=.75;g.stroke();
+ // Keys: two passes so the pressed key glow stays above its neighbours.
+ for(let pass=0;pass<2;pass++){
+  for(const key of K.keys){
+   const active=(key===K.legFLKey&&pressedFL)||(key===K.legFRKey&&pressedFR);
+   if((pass===1)!==active)continue;
+   const orange=key.kind==="orange",mod=key.kind==="mod";
+   const baseTop=orange?"#f59b2e":mod?"#e6e4db":"#f9f8f3";
+   const baseSide=orange?"#c4741a":mod?"#c4c0b4":"#dad7cd";
+   const ink=orange?"#ffffff":"#2b2d34";
+   const top=active?"#ffd16b":baseTop;
+   const side=active?"#c58a34":baseSide;
+   const inkNow=active?"#3f230a":ink;
+   const sink=active?1.35*pressAmt:0;
+   const x=key.x-key.w/2,y=key.y-key.h/2+sink,w=key.w,h=key.h;
+   if(active){
+    g.fillStyle="rgba(255,186,82,"+(.34+.2*pressAmt).toFixed(2)+")";
+    roundedPath(g,x-2.3,key.y-key.h/2-2.3,w+4.6,key.h+4.6,3.1);g.fill();
+    g.strokeStyle="rgba(255,245,210,.55)";g.lineWidth=.65;
+    roundedPath(g,x-1.5,key.y-key.h/2-1.5,w+3.0,key.h+3.0,2.6);g.stroke();
+   }
+   // sculpted side skirt
+   roundedPath(g,x,y+1.65,w,h,Math.min(1.85,h*.21));g.fillStyle=side;g.fill();g.strokeStyle="#14161b";g.lineWidth=.9;g.stroke();
+   // concave PBT top cap
+   roundedPath(g,x,y,w,h,Math.min(1.75,h*.2));g.fillStyle=top;g.fill();
+   const grad=g.createLinearGradient(0,y,0,y+h);
+   grad.addColorStop(0,"rgba(255,255,255,.26)");grad.addColorStop(.5,"rgba(255,255,255,0)");grad.addColorStop(1,"rgba(0,0,0,.10)");
+   g.fillStyle=grad;g.fill();g.strokeStyle="#14161b";g.lineWidth=.9;g.stroke();
+   g.strokeStyle="rgba(255,255,255,.48)";g.lineWidth=.55;g.beginPath();g.moveTo(x+1.5,y+.85);g.lineTo(x+w-1.5,y+.85);g.stroke();
+   if(key.label){
+    const len=key.label.length;
+    const f=Math.min(h*.98,len>=4?h*.48:len===3?h*.56:len===2?h*.68:h*.78);
+    g.save();g.translate(key.x,key.y+sink+.12);g.rotate(Math.PI);
+    g.fillStyle=inkNow;
+    g.font="700 "+Math.max(3.3,f).toFixed(2)+"px 'Segoe UI', 'Microsoft YaHei', Arial, sans-serif";
+    g.textAlign="center";g.textBaseline="middle";
+    g.fillText(key.label,0,0);g.restore();
+   }
+  }
+ }
+ g.restore();
+}
+function typingLift(u){
+ if(u<=0)return 0;
+ if(u<.36)return Math.sin((u/.36)*Math.PI/2);
+ if(u<.76)return Math.cos(((u-.36)/.40)*Math.PI/2);
+ return 0;
+}
+function addTypingMaskCircle(ctx,p,r){
+ ctx.moveTo(p.x+r,p.y);ctx.arc(p.x,p.y,r,0,Math.PI*2,false);
+}
+function addTypingMaskCapsule(ctx,a,b,r){
+ const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+ if(len<.01){addTypingMaskCircle(ctx,a,r);return;}
+ const nx=-dy/len*r,ny=dx/len*r;
+ ctx.moveTo(a.x+nx,a.y+ny);ctx.lineTo(b.x+nx,b.y+ny);ctx.lineTo(b.x-nx,b.y-ny);ctx.lineTo(a.x-nx,a.y-ny);ctx.closePath();
+}
+// Use the rig's REAL front legs and paws (same coat, stripes, toe creases and IK motion).
+// The full rig is drawn once normally. After the keyboard covers the belly, the same
+// solved pose is re-drawn only inside a leg-shaped mask AND below the keyboard's top
+// edge. Arms therefore emerge from behind the board, while the real paws rest on the
+// keycaps. No torso is inside the mask and the top cut is hidden at the keyboard edge.
+function drawTypingRigPaws(pose){
+ if(typingModeNow<=0||typingKeyboardAlpha<=.008)return;
+ let solved;try{solved=CatRig.solve(pose);}catch(e){return;}
+ if(!solved)return;
+ const K=typingKeyboard;
+ const worldOf=pt=>{const q=CatRig.project(pt);return{x:128+q.x*1.16,y:148+q.y*1.16};};
+ g.save();
+ g.beginPath();g.rect(K.centerX-K.topHalf-14,K.topY+.9,K.topHalf*2+28,K.bottomY-K.topY+30);g.clip();
+ g.beginPath();
+ for(const leg of ["legFL","legFR"]){
+  const L=solved[leg];if(!L||!L.knee||!L.paw||!L.toe)continue;
+  const knee=worldOf(L.knee),paw=worldOf(L.paw),toe=worldOf(L.toe);
+  addTypingMaskCapsule(g,knee,paw,6.8);
+  addTypingMaskCapsule(g,paw,toe,7.2);
+  addTypingMaskCircle(g,paw,8.4);
+  addTypingMaskCircle(g,toe,7.8);
+ }
+ g.clip();
+ CatRig.draw(g,pose,{x:128,y:148,scale:1.16,view:[-39,-60,295,273],shadow:false,fx:false});
+ g.restore();
+}
+function drawTypingFx(now){
+ if(typingModeNow<=0)return;
+ for(const p of typingParticles){
+  const u=p.age/p.life,alpha=Math.max(0,1-u)*Math.max(0,Math.min(1,p.age/.045));
+  const s=p.size*(1+u*.08);
+  g.save();g.globalAlpha=alpha;g.translate(p.x,p.y);g.rotate(p.rot);
+  g.fillStyle="rgba(22,24,33,.16)";roundedPath(g,-s/2+1.5,-s/2+2.5,s,s*1.05,Math.max(3,s*.23));g.fill();
+  g.fillStyle="#FAF7EC";g.strokeStyle="#171922";g.lineWidth=Math.max(1.7,s*.135);g.lineJoin="round";
+  roundedPath(g,-s/2,-s/2,s,s*1.05,Math.max(3,s*.23));g.fill();g.stroke();
+  g.strokeStyle="rgba(255,255,255,.8)";g.lineWidth=Math.max(.8,s*.07);
+  g.beginPath();g.moveTo(-s*.25,-s*.29);g.lineTo(s*.18,-s*.29);g.stroke();
+  g.fillStyle="#252835";g.font="bold "+Math.round(s*.63)+"px Arial, 'Microsoft YaHei', sans-serif";
+  g.textAlign="center";g.textBaseline="middle";g.fillText(p.ch,0,s*.03);
+  g.restore();
+ }
+ if(typingBubble){
+  const b=typingBubble,age=now-b.since,left=b.until-now;
+  const t=Math.max(0,Math.min(1,age/170)),p=1.70158,c=t-1;
+  const scale=(t>=1?1:1+ (p+1)*c*c*c+p*c*c*.7)+Math.sin(now/170)*.018;
+  const alpha=Math.max(0,Math.min(1,Math.min(left/240,age/70)));
+  const bw=b.special?36:(b.text==="哇！"?62:Math.max(66,b.text.length*15+24)),bh=b.special?32:29;
+  g.save();g.globalAlpha=alpha;g.translate(87,38-Math.sin(now/190)*1.7);g.scale(scale,scale);g.rotate(-.035);
+  g.lineJoin="round";
+  // tail points down toward the cat's head; pill covers the seam.
+  g.fillStyle="#F8F8F4";g.strokeStyle="#171922";g.lineWidth=2.5;
+  g.beginPath();g.moveTo(bw*.14,bh*.24);g.quadraticCurveTo(bw*.02,bh*.62,bw*.05,bh*.82);
+  g.quadraticCurveTo(bw*.17,bh*.64,bw*.34,bh*.32);g.closePath();g.fill();g.stroke();
+  roundedPath(g,-bw/2,-bh/2,bw,bh,bh/2);g.fill();g.stroke();
+  g.fillStyle="#171922";g.textAlign="center";g.textBaseline="middle";
+  g.font=(b.special?"bold 20px ":"bold 14px ")+"'Microsoft YaHei', 'Segoe UI', Arial, sans-serif";
+  g.fillText(b.text,0,1.2);
+  g.restore();
+ }
+}
+const meter=new Float32Array(2048);
+let measured=false;
+port.addEventListener("message",ev=>{
+ try{
+ if(ev.data==="pause"){configure(0,0);resetTypingFx();return}
+ const parts=ev.data.split("|");
+ let mx=parts[0],my=parts[1],zoom=parts[2],coat=parts[3],act=parts[4],wheel=parts[5],loading=parts[6],drag=parts[7],visible=parts[8],reset=parts[9],bx=parts[10],by=parts[11],bw=parts[12],bh=parts[13],volume=parts[14],mask=parts[15],hover=parts[16],testing=parts[17];
+ const msgTypePulse=+parts[18]||0,msgTypeFlags=+parts[19]||0,msgTypeMode=+parts[20]||0;
+ mx=+mx;my=+my;zoom=+zoom;currentScale=zoom;
+ const now=performance.now(),dt=Math.min(.05,(now-old)/1000);old=now;
+ if(level!==+volume||enabled!==+mask)configure(+volume,+mask);
+ const size=Math.round(144*zoom)*2;
+ if(canvas.width!==size)canvas.width=canvas.height=size;
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,size,size);
+ g.translate(size/2,size*.625);g.scale(zoom/1.16,zoom/1.16);g.translate(-128,-148);
+ if(!ctl)connectController(mx,my,zoom);
+ if(lastCoat!==coat){CatRig.coat=coat;CatClips.animal=CatRig.animal;lastCoat=coat}
+ showBall=visible==="1";
+ if(showBall){
+  const resetBall=resetId!==reset;
+  if(resetBall){previousBall="";resetId=reset;previous=null;behindCat=false}
+  ball.bounds(+bx,+bw,+by,+by+Number(bh),zoom,resetBall);
+ }else previousBall="";
+ ctl.setScale(zoom);ctl.setLoading(loading==="1");
+ if(mx!==px||my!==py)ctl.pointerMove(mx,my,now);
+ px=mx;py=my;
+ const button={pawLeft:"left",pawRight:"right",pawBoth:"both"}[act];
+ if(button)ctl.press(button,mx,my,now);else if(act)ctl.trigger(act);
+ if(+wheel)ctl.scroll(0,+wheel,now);
+ // 0 = free, 1 = yarn, 2 = ordinary desktop drag. Only yarn moves the ball.
+ const next=drag==="1"&&!showBall?"0":drag;
+ if(dragMode!==next){
+  if(dragMode!=="0")ctl.drop();
+  dragMode="0";carryTime=0;
+  if(next!=="0"){
+   const grip=next==="1"?{height:ball.b.r*1.45/zoom,dy:ball.b.r*lift}:{height:2,dy:0};
+   if(ctl.grab(grip))dragMode=next;
+  }
+  holding=dragMode==="1";
+ }
+ const p=ctl.update(dt,now);
+ loop("purr",ctl.state==="purr360");
+ loop("roll",ctl.state==="roll");
+ loop("sleep",ctl.state==="sleep"&&now-sleepStart<14000);
+ if(testing==="1"&&analyser&&!measured){
+  analyser.getFloatTimeDomainData(meter);
+  if(meter.some(v=>Math.abs(v)>.0001)){report("Audio signal verified");measured=true}
+ }
+ const extra=showBall?advanceBall(p,dt,zoom,mx,my,hover==="1"):"";
+ previous=p;
+ const typingSeated=updateTypingFx(msgTypePulse,msgTypeFlags,msgTypeMode,dt,now,ctl.state);
+ const drawPose=typingSeated?makeTypingSeatedPose(now):p.pose;
+ CatRig.draw(g,drawPose,{x:128,y:148,scale:1.16,view:[-39,-60,295,273]});
+ // Keyboard sits IN FRONT of the lower belly; the rig's real distal front paws are then
+ // composited above the keycaps from the very same solved pose.
+ if(typingKeyboardAlpha>.008){drawTypingKeyboard(now);drawTypingRigPaws(drawPose);}
+ if(typingSeated)drawTypingFx(now);
+ const front=showBall&&!holding&&!behindCat&&ball.b.z*depth>p.y;
+ port.postMessage([ctl.state,Math.round(p.x),Math.round(p.y),canvas.toDataURL().split(",")[1],front?1:0,dragMode,extra].join("|"));
+ }catch(err){port.postMessage("error|"+err)}
+});
+prepareAudio();
+port.postMessage("ready");
+})();
+</script>

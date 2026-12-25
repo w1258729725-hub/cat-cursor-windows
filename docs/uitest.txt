@@ -1,0 +1,15 @@
+﻿tickCount=93
+renderCount=94
+surfacesReady=True
+hookInstalled=True
+hookError=0
+lastLayeredOk=True
+lastLayeredError=0
+isVisible=True
+state=Sit
+position=144.7,223.4
+virtualScreen={X=0,Y=0,Width=3840,Height=1080}
+formBounds={X=-200,Y=-200,Width=760,Height=560}
+exStyle=0x80900A8
+lastError=(none)
+messageLoopExited=true

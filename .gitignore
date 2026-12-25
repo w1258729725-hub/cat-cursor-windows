@@ -1,0 +1,5 @@
+src/**/bin/
+src/**/obj/
+original-wrapper/build/
+dist/*副本*
+*.dshpurge.bak

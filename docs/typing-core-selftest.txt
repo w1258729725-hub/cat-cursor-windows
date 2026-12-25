@@ -1,0 +1,29 @@
+﻿PASS  off: no pulses, flags or actions
+PASS  light: typing wakes without native standing-paw actions  -- meow
+PASS  light: long streak only escalates to meow (no rolls/loading)  -- meow
+PASS  light: pulses accumulate for the renderer  -- pulse=0
+PASS  active: typing never schedules native standing-paw actions  -- meow,roll,purr360,loading,meow,purr360,meow
+PASS  active: full streak unlocks original big actions  -- meow,roll,purr360,loading,meow,purr360,meow
+PASS  active: big action respects its cooldown  -- before=1 after=1
+PASS  enter: raises Enter flag for the seated two-paw tap without a standing paw  -- flags=1 action=
+PASS  enter: rolls into the next flag
+PASS  backspace: three presses within 0.45s raise the ? flag  -- after=2
+PASS  backspace: slow presses do not raise the ? flag
+PASS  space: three presses raise the jump flag
+PASS  modifiers: Ctrl+A is ignored, plain A counts  -- pulseAfterCtrl=0 plainWake=True
+PASS  modifiers: Shift+letter still counts as typing  -- action=
+PASS  modifiers: Win+E is ignored
+PASS  repeat: held key auto-repeat is ignored until key-up  -- pulse=1
+PASS  ignored: arrows, F-keys, volume and Esc are not typing
+PASS  stale keys: missed modifier key-up expires and typing recovers  -- wake=True
+PASS  avoid: no overlap -> zero offset  -- 0,0
+PASS  avoid: input below -> push up by overlap  -- 0,-10
+PASS  avoid: input above -> push down by overlap  -- 0,20
+PASS  avoid: input left -> push right by overlap  -- 10,0
+PASS  avoid: without history picks the smallest displacement  -- -65,0
+PASS  avoid: previous upward side stays sticky within hysteresis  -- 0,-70
+PASS  avoid: no room on left -> pushes to the right  -- 100,0
+PASS  avoid: screen-size obstacle minimizes overlap at a valid edge  -- 0,-448
+PASS  avoid: negative multi-monitor coordinates supported  -- 0,70
+PASS  tracker: background UIA/caret worker starts and stops cleanly
+TypingCoreTests: 28 passed, 0 failed

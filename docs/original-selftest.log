@@ -1,0 +1,113 @@
+1112 WebView2 offline
+1625 Typing keys legFL=G@r2:140.9,159.63 legFR=K@r2:110,159.63 pawFL=142,164 pawFR=110,163
+1827 ready
+1856 Original samples decoded 14 / running
+1955 idle 0 834 787
+1989 Yarn in front order verified: True
+2541 walk 26 836 787
+2744 run 35 866 790
+2970 Drag outside yarn: False
+3324 walk 68 1201 800
+3493 idle 79 1202 800
+3570 pawLeft 84 1202 800
+3727 Sound pat
+3736 Audio signal verified
+3926 idle 106 1202 800
+4049 Sound meow2
+4060 meow 114 1202 800
+4624 Drag from yarn: True
+4626 Sound rub
+4634 stretch 151 1282 788
+4643 Yarn behind order verified: True
+4898 Yarn grip verified: True
+5160 Sound drop
+5168 walk 185 1275 802
+5448 Yarn in front order verified: True
+5520 Sound roll
+5527 roll 208 1286 788
+5915 idle 232 1294 792
+6365 pawRight 260 1294 792
+6722 idle 282 1294 792
+7028 pawBoth 300 1294 792
+7226 Sound pats
+7478 idle 326 1294 792
+7844 Sound purr
+7855 purr360 350 1294 792
+10350 Sound fall
+10358 spinFall 510 1294 792
+13947 walk 733 1291 791
+14058 loading 740 1288 789
+15265 sit 810 1289 789
+15850 lieDown 845 1289 789
+16440 Sound sleep
+16452 sleep 880 1289 789
+17239 wake 930 1289 789
+18705 pawLeft 1020 1289 789
+18807 stretch 1026 1291 789
+19022 Desktop grip verified: True
+19340 walk 1060 1343 796
+19481 black states 16
+19877 idle 1093 1293 791
+19910 Typing FX verified
+20032 Typing keyboard verified
+20444 Typing special verified
+20761 sit 1123 1293 791
+21942 lieDown 1170 1293 791
+23531 sleep 1233 1293 791
+23868 black typing FX verified: True
+24162 Typing keys legFL=G@r2:140.9,159.63 legFR=K@r2:110,159.63 pawFL=142,164 pawFR=110,163
+24188 ready
+24235 idle 0 834 787
+24242 Original samples decoded 14 / running
+24672 walk 26 836 787
+24840 run 36 875 792
+25049 Drag outside yarn: False
+25461 walk 68 1201 800
+25617 idle 76 1202 800
+25761 pawLeft 84 1202 800
+25912 Sound pat
+25924 Audio signal verified
+26119 idle 104 1202 800
+26268 Sound meow1
+26274 meow 114 1202 800
+26935 Drag from yarn: True
+26937 Sound rub
+26949 stretch 151 1283 788
+26957 Yarn behind order verified: True
+27211 Yarn grip verified: True
+27471 Sound drop
+27480 walk 185 1275 802
+27760 Yarn in front order verified: True
+27835 Sound roll
+27841 roll 207 1286 788
+28243 idle 233 1293 792
+28672 pawRight 260 1293 792
+29025 idle 281 1293 792
+29336 pawBoth 300 1293 792
+29530 Sound pats
+29790 idle 327 1293 792
+30277 Sound purr
+30283 purr360 350 1293 792
+32795 Sound fall
+32803 spinFall 510 1293 792
+36396 walk 735 1292 791
+36475 loading 740 1288 789
+37585 sit 810 1289 789
+38170 lieDown 845 1289 789
+38765 Sound sleep
+38771 sleep 880 1289 789
+39567 wake 930 1289 789
+41066 pawLeft 1020 1289 789
+41160 stretch 1026 1290 789
+41383 Desktop grip verified: True
+41693 walk 1060 1343 796
+41841 orange states 16
+42228 idle 1093 1293 792
+42252 Typing FX verified
+42325 Typing keyboard verified
+42645 Typing special verified
+43057 sit 1127 1293 791
+44267 lieDown 1176 1293 791
+45696 orange typing FX verified: True
+45696 Audio events: pat, meow2, rub, drop, roll, pats, purr, fall, sleep, meow1
+45696 done
