@@ -364,8 +364,9 @@ class Pet : Form {
    if(web!=null){web.IsMuted=paused||muted||test;if(paused)web.PostWebMessageAsString("pause");}
    if(!paused)resetId++;};menu.Items.Add(pause);
    menu.Items.Add("重新加载",null,delegate{if(web!=null){yarn.ReleaseBall();yarn.Hide();ready=busy=false;ResetTypingRuntime();avoidX=avoidY=0;hasObstacle=false;hasFramePos=false;web.Reload();}});
-  menu.Items.Add("Cat Cursor · Bitan Paul",null,delegate{Process.Start("https://cat-cursor-xi.vercel.app/");});
-  menu.Items.Add("Creator · @bitan_builds",null,delegate{Process.Start("https://x.com/bitan_builds");});
+   menu.Items.Add("原作者 Bitan Paul · Cat Cursor 原版",null,delegate{Process.Start("https://cat-cursor-xi.vercel.app/");});
+   menu.Items.Add("原作者 X · @thebitanpaul_",null,delegate{Process.Start("https://x.com/thebitanpaul_");});
+   menu.Items.Add("原作者 GitHub · thebitanpaul",null,delegate{Process.Start("https://github.com/thebitanpaul");});
    menu.Items.Add("WebView2 许可信息",null,delegate{
    MessageBox.Show(File.ReadAllText(Path.Combine(Application.StartupPath,"LICENSE.txt")),"WebView2 SDK");
    Process.Start("notepad.exe","\""+Path.Combine(Application.StartupPath,"NOTICE.txt")+"\"");

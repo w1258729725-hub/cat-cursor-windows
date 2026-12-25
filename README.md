@@ -2,6 +2,14 @@
 
 这一版直接使用在线站 `app.js` 里的**原版资产**：同一套骨骼、16 段动画、黑猫/黄猫毛色、14 段原版音效和毛线球模拟，通过 WebView2 在 Windows 桌面上离线运行——就是浏览器里的那只猫。现在还带完整的**打字互动（坐着敲 65% 真键盘 + 头眼跟随落点 + 原版大动作 + 彩蛋）**和**正在输入的文本框避让**。
 
+> **原作者 / Original author：Bitan Paul（Er. Bitan Paul）**
+> Cat Cursor 原版猫的设计、模型、动画与动作控制器均由 **Bitan Paul** 创作。
+> - GitHub：[@thebitanpaul](https://github.com/thebitanpaul)
+> - X（Twitter）：[@thebitanpaul_](https://x.com/thebitanpaul_)
+> - 个人作品站：[phiuture.com](https://phiuture.com) · 原版在线体验：[cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/)
+>
+> 原站页面当时标注的 X 账号为 `@bitan_builds`（目前无法解析，可能已改名）；作者现在的公开 X 账号是 `@thebitanpaul_`，与其 GitHub 资料里的 Twitter 字段及个人站 `phiuture.com` 的链接一致。本仓库是爱好者制作的**非官方 Windows 离线增强版**，与原版资产相关的版权归 Bitan Paul 所有；原站 `app.js` 未见明确开源许可证，如需再分发或商用原版素材请先联系原作者。
+
 ![原版引擎实际渲染帧：双毛色状态总览](docs/screenshots/original-contact-sheet.png)
 
 > 总览图中的每一格都来自最终 EXE 的离线测试输出帧，不是参考图或重绘图。
@@ -64,13 +72,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\original-wrapper\install.p
 - **显示毛线球 / 重置毛线球位置**。
 - **音效**：总音量滑块、全部静音、6 组独立开关（喵叫、呼噜、拍爪、毛线球与拉伸、翻滚与摔倒、睡觉）、预览喵叫。
 - **显示加载动画、隐藏并暂停、重新加载**。
-- **原作者与许可信息**：Bitan Paul (@bitan_builds) 的在线原版链接、WebView2 许可信息、退出。
+- **原作者与许可信息**：原作者 Bitan Paul 的在线原版链接、当前 X（@thebitanpaul_）与 GitHub（thebitanpaul）主页、WebView2 许可信息、退出。
 
 设置保存在 EXE 同目录的 `CatCursor.ini`（音量、音效开关、静音、是否显示毛线球、毛色、打字互动档位）；目录只读时修改仅在本次会话生效。旧版 5 行配置会按黑猫 + 活跃打字档兼容读取，保存后升级为 7 行。
 
 ## 打字互动（坐姿 65% 真键盘 + 头眼跟随 + 原版大动作 + 彩蛋）
 
-| 黄猫 · 抬右爪敲 B，头眼转向右下 | 黑猫 · 抬爪敲键与“哇！” |
+| 黄猫 · 原版真爪敲 G / K，头眼跟随落点 | 黑猫 · 原版真爪敲键与“哇！” |
 | --- | --- |
 | ![黄猫打字特效实际输出帧](docs/screenshots/typing-fx-orange.png) | ![黑猫打字特效实际输出帧](docs/screenshots/typing-fx-black.png) |
 
@@ -146,7 +154,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\original-wrapper\install.p
 11. **输入框避让**：新增 `InputRegion.cs`，把 UIA 焦点控件 + `GetGUIThreadInfo` 光标行的分层 Provider、矩形有效性/面积门槛、后台线程与缓存年龄、带滞回的平滑推离算法接到实际绘制位置和毛线球命中位置上。
 12. **启动器修复与托盘身份稳定**：`Portable.cs` 的 `TryRoot` 实际创建并删除探针子目录，可写性判断正确；正常运行改用固定 `run\current` 路径（外加启动器互斥量），避免每次随机 `instance-*` 路径导致托盘图标的显示偏好、`NotifyIconSettings` 条目和 WebView2 缓存无法复用。
 
-原版猫的设计、模型、动画与动作控制器的作者是 **Bitan Paul (@bitan_builds)**，原始在线体验见 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/) 与其 [X 帖子](https://x.com/bitan_builds)。原站 `app.js` 中未见明确的开源许可证；本目录只是把抓到的原版脚本用于你本机的离线体验，若要再分发包含原版资产的成品，请先向原作者确认授权。WebView2 SDK 的再分发条款见内嵌的 LICENSE / NOTICE。
+原版猫的设计、模型、动画与动作控制器的作者是 **Bitan Paul（Er. Bitan Paul）**：GitHub 主页 [github.com/thebitanpaul](https://github.com/thebitanpaul)，当前 X 主页 [x.com/thebitanpaul_](https://x.com/thebitanpaul_)，个人站 [phiuture.com](https://phiuture.com)。他的 GitHub 上有 50+ 个公开仓库，但没有检索到公开的 Cat Cursor 源码仓库；原版 Cat Cursor 的在线体验见 [cat-cursor-xi.vercel.app](https://cat-cursor-xi.vercel.app/)，原站页面上当时链接的 X handle 是 `@bitan_builds`（目前已无法解析，可能已更名）。原站 `app.js` 中未见明确的开源许可证；本目录只是把抓到的原版脚本用于 Windows 离线体验与个人学习，若要再分发包含原版资产的成品，请先向原作者确认授权。WebView2 SDK 的再分发条款见内嵌的 LICENSE / NOTICE。
 
 ## 验证情况
 
